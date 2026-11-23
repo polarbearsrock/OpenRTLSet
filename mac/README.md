@@ -1,0 +1,75 @@
+# OpenRTLSet on Apple silicon
+
+This folder ports the paper's **full-set fine-tuning recipe** and its **VerilogEval v1 evaluation** to a single Mac with [MLX](https://github.com/ml-explore/mlx). The goal is to apply the paper's exact technique to smaller models (Qwen2.5-Coder 0.5B, 1.5B, 3B) and see whether they gain as much as the paper's 7B–34B models.
+
+Nothing outside `mac/` is changed. The original cluster code lives in `LLM_flow/`.
+
+## Setup
+
+Needs Homebrew, then:
+
+```bash
+brew install python@3.12 autoconf bison flex gperf
+python3.12 -m venv .venv && .venv/bin/pip install -r mac/requirements.txt
+bash mac/setup_tools.sh        # builds Icarus Verilog 12, installs and patches VerilogEval v1
+.venv/bin/hf download ESCAD/OpenRTLSet --repo-type dataset
+for m in 0.5B 1.5B 3B 7B; do .venv/bin/hf download Qwen/Qwen2.5-Coder-$m-Instruct; done
+.venv/bin/python mac/prepare_data.py   # writes mac/data/full/ (126,641 examples)
+```
+
+`setup_tools.sh` makes two changes to third-party code:
+- **Icarus Verilog:** adds `#include <mach-o/dyld.h>` so it builds on macOS.
+- **VerilogEval v1:** switches on its simulation block, which ships commented out on purpose because it runs model-written Verilog through the simulator.
+
+## Workflow
+
+```bash
+# Train: stops at the paper's last evaluated checkpoint (40,960 steps), saving every 10,240
+.venv/bin/python mac/train.py --model 1.5B --out runs/qwen1.5b-full
+
+# Evaluate a base model, or a checkpoint (Machine + Human, 20 samples per problem)
+.venv/bin/python mac/evaluate.py --model 1.5B --out results/base-1.5b
+.venv/bin/python mac/evaluate.py --model 1.5B --run runs/qwen1.5b-full --step 20480 --out results/ft-1.5b-20480
+```
+
+`evaluate.py` writes every raw completion plus `summary.json`, which holds pass@1/5/10 under two scorings:
+- **strict:** the raw completion, exactly what the paper scored.
+- **lenient:** code extracted from a markdown block, with any repeated `module top_module(...);` header removed.
+
+Base instruct models usually answer in a ```` ```verilog ```` block, which strict scoring counts as a syntax error. Comparing the two scores separates learning the output format from learning Verilog.
+
+Measured on an M5 Ultra (96 GB):
+- **Training to step 40,960:** 0.5B ≈ 2 h, 1.5B ≈ 3.7 h, 3B ≈ 6.4 h.
+- **One evaluation pass:** roughly 10–30 min per model.
+
+## How closely this follows the paper
+
+| | Paper (LLM_flow/) | Here |
+|---|---|---|
+| Data | `final_verilog_dataset.jsonl` (cluster file) | HF `ESCAD/OpenRTLSet`, same prompt format, >8,192-token examples dropped |
+| LoRA | r 16, α 32, dropout 0.1, targets `qkv_proj,o_proj` | same; Qwen2.5 has no `qkv_proj`, so LoRA lands **only on `o_proj`** in both |
+| Optimizer | AdamW, lr 8e-5 cosine over 102,400 steps, no warmup, wd 1e-4, clip 0.3 | same (clipping and bias correction added on top of mlx_lm) |
+| Batch | 2 GPUs × 1 sequence | 1 sequence × 2 accumulation steps (same loss averaging) |
+| Loss | all tokens, no prompt masking, fp32 logits | same (mlx_lm's default loss counts one extra padding target; fixed) |
+| Checkpoints evaluated | 20,480 and 40,960 | same |
+| Eval weights | bitsandbytes **4-bit FP4**, double quant, fp16 compute, rest fp32 | same quantization (bitsandbytes' own code), run in MLX; `--precision bf16` for unquantized |
+| Sampling | T 0.7; top_p 0.8, top_k 20, repetition penalty from each model's generation_config | same, applied in Hugging Face's order |
+| Length | 8,192 tokens, prompt included | same |
+
+**Can't be matched exactly:**
+- **Sample order:** the paper's data file and its multi-GPU sharding differ from ours.
+- **Random draws:** CUDA and Metal produce different random numbers.
+- **Numerics:** small floating-point differences between the two GPU stacks.
+
+**Two quirks of the paper that a faithful replication inherits:**
+- **No real validation set:** its "validation" set is the training set, so no validation loss is tracked here either.
+- **Fuzzer-heavy data:** 42% of the training examples come from one fuzzer repo (`lac-dcc/chimera`).
+
+## Files
+
+- `prepare_data.py`: builds the training text exactly as the paper's `gen_tokenized_dataset.py`.
+- `train.py`: LoRA training with the paper's recipe.
+- `evaluate.py`: paper-style generation plus strict and lenient scoring.
+- `verilogeval_v1.py`: runs VerilogEval v1's scorer on macOS by forcing the Linux "fork" start method.
+- `setup_tools.sh`, `requirements.txt`: environment setup.
+- `bench_generate.py`, `configs/full_recipe.yaml`: speed benchmarks only.

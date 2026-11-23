@@ -1,0 +1,49 @@
+# SPEED BENCHMARK ONLY. Real runs use mac/train.py, which adds gradient clipping, AdamW bias
+# correction and the paper's exact loss / tokenization (mlx_lm.lora lacks all three).
+#
+# The paper's full-set (131k) LoRA recipe, translated to mlx_lm.lora.
+# Source: LLM_flow/finetuning/job_scripts/openrtlset-131k/qwen2.5-7b/run_ft_qwen2.5-7b.slurm
+#         + deepseek-pft-src/python_scripts/utils.py (LoraConfig)
+#
+# Paper (PyTorch, 2 GPUs x batch 1)          -> here (MLX, 1 GPU)
+#   per-device batch 1, 2 GPUs                -> batch_size 1, grad_accumulation_steps 2
+#                                                (same averaging: mean of per-sequence losses)
+#   max_steps 102400 optimizer steps          -> cosine schedule over 102400 optimizer steps
+#   checkpoints evaluated at 20480 / 40960    -> iters 40960 / 81920 (iters count micro-batches)
+#   lora r 16, alpha 32, dropout 0.1          -> rank 16, scale 2.0 (alpha / r), dropout 0.1
+#   target "qkv_proj,o_proj"                  -> self_attn.o_proj only; Qwen2.5 has no qkv_proj,
+#                                                so PEFT applies LoRA to o_proj alone (checked)
+#   adamw_torch, wd 1e-4, lr 8e-5 cosine, no warmup
+#   max_grad_norm 0.3                         -> NOT supported by mlx_lm.lora; the real runs use
+#                                                a training script that adds clipping
+#   bf16, gradient checkpointing, max_seq_len 8192, no prompt masking, seed 100
+model: Qwen/Qwen2.5-Coder-1.5B-Instruct   # override with --model
+train: true
+fine_tune_type: lora
+data: mac/data/full
+seed: 100
+num_layers: -1
+batch_size: 1
+grad_accumulation_steps: 2
+iters: 81920
+learning_rate: 8.0e-5
+lr_schedule:
+  name: cosine_decay
+  arguments: [8.0e-5, 102400]
+  warmup: 0
+optimizer: adamw
+optimizer_config:
+  adamw:
+    weight_decay: 0.0001
+grad_checkpoint: true
+max_seq_length: 8192
+mask_prompt: false
+lora_parameters:
+  keys: ["self_attn.o_proj"]
+  rank: 16
+  scale: 2.0
+  dropout: 0.1
+steps_per_report: 100
+steps_per_eval: 10240
+val_batches: 25
+save_every: 20480
