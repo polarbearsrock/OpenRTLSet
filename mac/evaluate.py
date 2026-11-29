@@ -6,12 +6,14 @@ paper's job scripts (prompt_type "baseline", desc_key "detail_description",
 
   * Prompt: chat template of the paper's system + user text, then .format_map()
     with the description and module header, tokenized as-is.
-  * Weights (--precision paper-fp4, the default): the paper loads every model
-    with bitsandbytes load_in_4bit (FP4, blocksize 64, double quantization,
-    fp16 compute, other modules fp32). We quantize each linear layer (not
-    lm_head) with bitsandbytes' own CPU code, then run the dequantized fp16
-    weights with fp16 matmuls inside an fp32 model. --precision bf16 runs the
-    unquantized model instead.
+  * Weights: --precision bf16 (the default) runs the unquantized model.
+    --precision paper-fp4 reproduces the paper's loading: bitsandbytes
+    load_in_4bit (FP4, blocksize 64, double quantization, fp16 compute, other
+    modules fp32). We quantize each linear layer (not lm_head) with
+    bitsandbytes' own CPU code, then run the dequantized fp16 weights with fp16
+    matmuls inside an fp32 model. FP4 is harmless at 7B but halves 0.5B/1.5B
+    and wrecks Qwen2.5-Coder-3B (the paper's own transformers + bitsandbytes
+    stack gives the same garbage), so small models are scored in bf16.
   * Fine-tuned models: LoRA is merged into the base weights before quantizing,
     like the paper's merge_and_unload step.
   * Sampling, in Hugging Face's order: repetition penalty over prompt + output,
@@ -28,7 +30,7 @@ Scoring (VerilogEval v1 + Icarus Verilog 12, run in a separate process):
             isn't failed just for its formatting
 
 Usage:
-  python mac/evaluate.py --model 7B --out results/base-7b
+  python mac/evaluate.py --model 7B --precision paper-fp4 --out results/base-7b
   python mac/evaluate.py --model 1.5B --run runs/qwen1.5b-full --step 20480 --out results/ft-1.5b-20480
   python mac/evaluate.py --model 0.5B --out results/smoke --limit 5 --k 4
 """
@@ -46,7 +48,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 from huggingface_hub import hf_hub_download
-from mlx.utils import tree_unflatten
+from mlx.utils import tree_flatten, tree_unflatten
 from mlx_lm import load
 from mlx_lm.generate import BatchGenerator
 from mlx_lm.sample_utils import make_repetition_penalty
@@ -113,6 +115,21 @@ def quantize_like_paper(model):
     model.update_modules(tree_unflatten(swaps))
     mx.eval(model.parameters())
     return len(swaps)
+
+
+def auto_batch(model, repo, precision, max_length, cap=160):
+    """Sequences to generate at once so the KV cache fits even if every sequence runs to
+    max_length. Budget = 90% of the GPU's recommended working set, minus the weights and
+    4 GB of headroom, divided by 2.2 because growing the cache briefly holds two copies.
+    The paper-fp4 setup keeps the cache in fp32."""
+    cfg = json.load(open(hf_hub_download(repo, "config.json")))
+    head_dim = cfg.get("head_dim") or cfg["hidden_size"] // cfg["num_attention_heads"]
+    per_token = cfg["num_hidden_layers"] * 2 * cfg["num_key_value_heads"] * head_dim
+    per_token *= 4 if precision == "paper-fp4" else 2
+    weights = sum(v.nbytes for _, v in tree_flatten(model.parameters()))
+    usable = 0.9 * mx.device_info()["max_recommended_working_set_size"]
+    budget = (usable - weights - 4e9) / 2.2
+    return max(8, min(cap, int(budget / (max_length * per_token))))
 
 
 # ---------------------------------------------------------------- sampling
@@ -250,15 +267,18 @@ def main():
     ap.add_argument("--model", required=True, help="0.5B, 1.5B, 3B, 7B or a HF repo id")
     ap.add_argument("--run", help="training run directory (omit for the base model)")
     ap.add_argument("--step", type=int, help="checkpoint step in --run (default: final adapters)")
-    ap.add_argument("--precision", choices=["paper-fp4", "bf16"], default="paper-fp4")
+    ap.add_argument("--precision", choices=["bf16", "paper-fp4"], default="bf16",
+                    help="bf16 = unquantized; paper-fp4 = the paper's bitsandbytes 4-bit loading")
     ap.add_argument("--benchmarks", nargs="+", choices=list(BENCHMARKS), default=["machine", "human"])
     ap.add_argument("--k", type=int, default=20, help="samples per problem")
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--max-length", type=int, default=8192, help="prompt + completion tokens")
-    ap.add_argument("--batch", type=int, default=160, help="sequences generated at once")
+    ap.add_argument("--batch", type=int, help="sequences generated at once (default: sized to fit memory)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--limit", type=int, help="only the first N problems (smoke tests)")
     ap.add_argument("--workers", type=int, default=16, help="parallel simulations when scoring")
+    ap.add_argument("--score-only", action="store_true",
+                    help="re-score existing generations.jsonl instead of generating")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -268,52 +288,42 @@ def main():
     gc = json.load(open(hf_hub_download(repo, "generation_config.json")))
     mx.random.seed(a.seed)
 
-    model, tok = load(repo)
-    hf_tok = tok._tokenizer
     meta = {"model": repo, "args": vars(a), "generation_config": gc,
             "started": time.strftime("%Y-%m-%d %H:%M:%S")}
-    if a.run:
-        meta["adapter"] = str(merge_adapter(model, Path(a.run), a.step))
-    if a.precision == "paper-fp4":
-        meta["fp4_linear_layers"] = quantize_like_paper(model)
-    model.eval()
+    if not a.score_only:
+        model, tok = load(repo)
+        hf_tok = tok._tokenizer
+        if a.run:
+            meta["adapter"] = str(merge_adapter(model, Path(a.run), a.step))
+        if a.precision == "paper-fp4":
+            meta["fp4_linear_layers"] = quantize_like_paper(model)
+        model.eval()
+        if a.batch is None:
+            a.batch = auto_batch(model, repo, a.precision, a.max_length)
+        meta["batch"] = a.batch
+        sampler = hf_order_sampler(a.temperature, gc["top_k"], gc["top_p"])
+        penalty = make_repetition_penalty(gc["repetition_penalty"], context_size=a.max_length)
+        stop_ids = sorted(tok.eos_token_ids)
 
-    sampler = hf_order_sampler(a.temperature, gc["top_k"], gc["top_p"])
-    penalty = make_repetition_penalty(gc["repetition_penalty"], context_size=a.max_length)
-    stop_ids = sorted(tok.eos_token_ids)
-    summary = {"meta": meta}
+    # keep results of benchmarks run earlier into the same --out
+    summary_file = out / "summary.json"
+    summary = json.loads(summary_file.read_text()) if summary_file.exists() else {}
+    summary.setdefault("runs", []).append(meta)
 
     for bench in a.benchmarks:
         bdir = out / bench
         bdir.mkdir(exist_ok=True)
         descs, headers = load_problems(bench, a.limit)
-        items = build_prompts(hf_tok, descs, headers, a.k)
-        prompts = [ids for _, ids in items]
-
-        t0 = time.time()
-        gen = BatchGenerator(model, stop_tokens=[[t] for t in stop_ids], sampler=sampler,
-                             logits_processors=[penalty], completion_batch_size=a.batch,
-                             prefill_batch_size=16)
-        uids = gen.insert(prompts, max_tokens=[a.max_length - len(p) for p in prompts],
-                          all_tokens=[list(p[:-1]) for p in prompts])
-        tokens = {u: [] for u in uids}
-        finish = {}
-        while responses := gen.next_generated():
-            for r in responses:
-                if r.finish_reason != "stop":
-                    tokens[r.uid].append(r.token)
-                if r.finish_reason is not None:
-                    finish[r.uid] = r.finish_reason
-        gen.close()
-        gen_seconds = time.time() - t0
-
-        rows = []
-        for (task_id, _), u in zip(items, uids):
-            completion = hf_tok.decode(tokens[u], skip_special_tokens=True)
-            rows.append({"task_id": task_id, "completion": completion,
-                         "n_tokens": len(tokens[u]), "finish_reason": finish.get(u)})
-        with open(bdir / "generations.jsonl", "w") as f:
-            f.writelines(json.dumps(r) + "\n" for r in rows)
+        if a.score_only:
+            rows = [json.loads(l) for l in open(bdir / "generations.jsonl")]
+            gen_seconds = None
+            prev = summary.get(bench, {})
+            gen_minutes = prev.get("generation_minutes")
+        else:
+            rows, gen_seconds = generate(model, hf_tok, bench, descs, headers, a, sampler, penalty, stop_ids)
+            gen_minutes = round(gen_seconds / 60, 1)
+            with open(bdir / "generations.jsonl", "w") as f:
+                f.writelines(json.dumps(r) + "\n" for r in rows)
         for mode, fn in (("strict", lambda c: c), ("lenient", lenient)):
             with open(bdir / f"samples_{mode}.jsonl", "w") as f:
                 f.writelines(json.dumps({"task_id": r["task_id"], "completion": fn(r["completion"])}) + "\n"
@@ -327,17 +337,50 @@ def main():
                 f.writelines(l for l in open(VE / BENCHMARKS[bench][0]) if json.loads(l)["task_id"] in keep)
 
         res = {
-            "problems": len(descs), "samples": len(rows), "generation_minutes": round(gen_seconds / 60, 1),
+            "problems": len(descs), "samples": len(rows), "generation_minutes": gen_minutes,
             "mean_completion_tokens": round(float(np.mean([r["n_tokens"] for r in rows])), 1),
             "hit_max_length": sum(r["finish_reason"] == "length" for r in rows),
             "strict": score(bdir / "samples_strict.jsonl", problem_file, a.workers),
             "lenient": score(bdir / "samples_lenient.jsonl", problem_file, a.workers),
         }
         summary[bench] = res
+        summary_file.write_text(json.dumps(summary, indent=1))
         print(bench, json.dumps({k: res[k] for k in ("strict", "lenient", "generation_minutes")}), flush=True)
 
     meta["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    summary_file.write_text(json.dumps(summary, indent=1))
+
+
+def generate(model, hf_tok, bench, descs, headers, a, sampler, penalty, stop_ids):
+    """k samples per problem, in the paper's prompt order; returns rows and seconds taken."""
+    items = build_prompts(hf_tok, descs, headers, a.k)
+    prompts = [ids for _, ids in items]
+    t0 = time.time()
+    gen = BatchGenerator(model, stop_tokens=[[t] for t in stop_ids], sampler=sampler,
+                         logits_processors=[penalty], completion_batch_size=a.batch,
+                         prefill_batch_size=16)
+    # all_tokens seeds the repetition penalty's context with the prompt (HF includes it);
+    # the prompt's last token is fed back in as the first generation input
+    uids = gen.insert(prompts, max_tokens=[a.max_length - len(p) for p in prompts],
+                      all_tokens=[list(p[:-1]) for p in prompts])
+    tokens = {u: [] for u in uids}
+    finish = {}
+    while responses := gen.next_generated():
+        for r in responses:
+            if r.finish_reason != "stop":
+                tokens[r.uid].append(r.token)
+            if r.finish_reason is not None:
+                finish[r.uid] = r.finish_reason
+                if len(finish) % 250 == 0 or len(finish) == len(uids):
+                    print(f"{bench}: {len(finish)}/{len(uids)} samples done, "
+                          f"{(time.time() - t0) / 60:.1f} min", flush=True)
+    gen.close()
+    rows = []
+    for (task_id, _), u in zip(items, uids):
+        rows.append({"task_id": task_id,
+                     "completion": hf_tok.decode(tokens[u], skip_special_tokens=True),
+                     "n_tokens": len(tokens[u]), "finish_reason": finish.get(u)})
+    return rows, time.time() - t0
 
 
 if __name__ == "__main__":

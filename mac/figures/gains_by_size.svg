@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 318" width="760" height="318" role="img" aria-label="pass@1 before and after fine-tuning, by model size"><style>
+  .bg{fill:#ffffff} .t1{fill:#0b0b0b} .t2{fill:#52514e} .grid{stroke:#e2e1dc} .strict{stroke:#8a8984;fill:#ffffff}
+  .fmt{stroke:#b5b4ae} .base{stroke:#6da7ec;fill:#ffffff} .seg{stroke:#9ec5f4} .ft{fill:#1c5cab;stroke:#ffffff}
+  @media (prefers-color-scheme: dark){
+  .bg{fill:#0d1117} .t1{fill:#f0efec} .t2{fill:#c3c2b7} .grid{stroke:#3a3a38} .strict{stroke:#a3a29c;fill:#0d1117}
+  .fmt{stroke:#5f5e5a} .base{stroke:#256abf;fill:#0d1117} .seg{stroke:#1c5cab} .ft{fill:#6da7ec;stroke:#0d1117}}
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px}
+  .h{font-size:13px;font-weight:600}</style>
+<rect class="bg" width="760" height="318" rx="8"/>
+<circle class="strict" cx="64" cy="22" r="4" stroke-width="1.5"/><text class="t2" x="74" y="26">Base, raw output (paper's scoring)</text>
+<circle class="base" cx="296" cy="22" r="5" stroke-width="2"/><text class="t2" x="307" y="26">Base, code taken from markdown</text>
+<circle class="ft" cx="518" cy="22" r="6" stroke-width="2"/><text class="t2" x="529" y="26">Fine-tuned</text>
+<path class="ft" d="M610 15 L617 22 L610 29 L603 22 Z" stroke-width="2"/><text class="t2" x="622" y="26">Paper's 7B</text>
+<text class="t1 h" x="64" y="66">VerilogEval-Machine</text>
+<line class="grid" x1="64.0" y1="80" x2="64.0" y2="266" stroke-width="1"/><text class="t2" x="64.0" y="284" text-anchor="middle">0</text>
+<line class="grid" x1="146.85714285714286" y1="80" x2="146.85714285714286" y2="266" stroke-width="1"/><text class="t2" x="146.85714285714286" y="284" text-anchor="middle">20</text>
+<line class="grid" x1="229.71428571428572" y1="80" x2="229.71428571428572" y2="266" stroke-width="1"/><text class="t2" x="229.71428571428572" y="284" text-anchor="middle">40</text>
+<line class="grid" x1="312.57142857142856" y1="80" x2="312.57142857142856" y2="266" stroke-width="1"/><text class="t2" x="312.57142857142856" y="284" text-anchor="middle">60</text>
+<text class="t2" x="209.0" y="306" text-anchor="middle">pass@1 (%)</text>
+<text class="t1" x="52" y="110" text-anchor="end">0.5B</text>
+<line class="fmt" x1="64.0" y1="106" x2="98.34428571428572" y2="106" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="98.34428571428572" y1="106" x2="188.63785714285714" y2="106" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="64.0" cy="106" r="4" stroke-width="1.5"/>
+<circle class="base" cx="98.34428571428572" cy="106" r="5" stroke-width="2"/>
+<circle class="ft" cx="188.63785714285714" cy="106" r="6" stroke-width="2"/>
+<text class="t2" x="200.63785714285714" y="110">+22</text>
+<text class="t1" x="52" y="156" text-anchor="end">1.5B</text>
+<line class="fmt" x1="64.0" y1="152" x2="144.41285714285715" y2="152" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="144.41285714285715" y1="152" x2="259.83285714285716" y2="152" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="64.0" cy="152" r="4" stroke-width="1.5"/>
+<circle class="base" cx="144.41285714285715" cy="152" r="5" stroke-width="2"/>
+<circle class="ft" cx="259.83285714285716" cy="152" r="6" stroke-width="2"/>
+<text class="t2" x="271.83285714285716" y="156">+28</text>
+<text class="t1" x="52" y="202" text-anchor="end">3B</text>
+<line class="fmt" x1="64.0" y1="198" x2="163.96714285714285" y2="198" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="163.96714285714285" y1="198" x2="295.46142857142854" y2="198" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="64.0" cy="198" r="4" stroke-width="1.5"/>
+<circle class="base" cx="163.96714285714285" cy="198" r="5" stroke-width="2"/>
+<circle class="ft" cx="295.46142857142854" cy="198" r="6" stroke-width="2"/>
+<text class="t2" x="307.46142857142854" y="202">+32</text>
+<text class="t1" x="52" y="248" text-anchor="end">7B</text>
+<line class="fmt" x1="69.51" y1="244" x2="269.27857142857147" y2="244" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="269.27857142857147" y1="244" x2="303.87142857142857" y2="244" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="69.51" cy="244" r="4" stroke-width="1.5"/>
+<circle class="base" cx="269.27857142857147" cy="244" r="5" stroke-width="2"/>
+<path class="ft" d="M303.87142857142857 237 L310.87142857142857 244 L303.87142857142857 251 L296.87142857142857 244 Z" stroke-width="2"/>
+<text class="t2" x="315.87142857142857" y="248">+8</text>
+<text class="t1 h" x="440" y="66">VerilogEval-Human</text>
+<line class="grid" x1="440.0" y1="80" x2="440.0" y2="266" stroke-width="1"/><text class="t2" x="440.0" y="284" text-anchor="middle">0</text>
+<line class="grid" x1="522.8571428571429" y1="80" x2="522.8571428571429" y2="266" stroke-width="1"/><text class="t2" x="522.8571428571429" y="284" text-anchor="middle">20</text>
+<line class="grid" x1="605.7142857142858" y1="80" x2="605.7142857142858" y2="266" stroke-width="1"/><text class="t2" x="605.7142857142858" y="284" text-anchor="middle">40</text>
+<line class="grid" x1="688.5714285714286" y1="80" x2="688.5714285714286" y2="266" stroke-width="1"/><text class="t2" x="688.5714285714286" y="284" text-anchor="middle">60</text>
+<text class="t2" x="585.0" y="306" text-anchor="middle">pass@1 (%)</text>
+<text class="t1" x="428" y="110" text-anchor="end">0.5B</text>
+<line class="fmt" x1="440.0" y1="106" x2="451.55857142857144" y2="106" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="451.55857142857144" y1="106" x2="490.9157142857143" y2="106" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="440.0" cy="106" r="4" stroke-width="1.5"/>
+<circle class="base" cx="451.55857142857144" cy="106" r="5" stroke-width="2"/>
+<circle class="ft" cx="490.9157142857143" cy="106" r="6" stroke-width="2"/>
+<text class="t2" x="502.9157142857143" y="110">+10</text>
+<text class="t1" x="428" y="156" text-anchor="end">1.5B</text>
+<line class="fmt" x1="440.0" y1="152" x2="461.2528571428571" y2="152" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="461.2528571428571" y1="152" x2="527.4971428571429" y2="152" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="440.0" cy="152" r="4" stroke-width="1.5"/>
+<circle class="base" cx="461.2528571428571" cy="152" r="5" stroke-width="2"/>
+<circle class="ft" cx="527.4971428571429" cy="152" r="6" stroke-width="2"/>
+<text class="t2" x="539.4971428571429" y="156">+16</text>
+<text class="t1" x="428" y="202" text-anchor="end">3B</text>
+<line class="fmt" x1="440.0" y1="198" x2="476.78857142857146" y2="198" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="476.78857142857146" y1="198" x2="552.4785714285714" y2="198" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="440.0" cy="198" r="4" stroke-width="1.5"/>
+<circle class="base" cx="476.78857142857146" cy="198" r="5" stroke-width="2"/>
+<circle class="ft" cx="552.4785714285714" cy="198" r="6" stroke-width="2"/>
+<text class="t2" x="564.4785714285714" y="202">+18</text>
+<text class="t1" x="428" y="248" text-anchor="end">7B</text>
+<line class="fmt" x1="445.59285714285716" y1="244" x2="516.8914285714286" y2="244" stroke-width="2" stroke-dasharray="2 3"/>
+<line class="seg" x1="516.8914285714286" y1="244" x2="557.6571428571428" y2="244" stroke-width="4" stroke-linecap="round"/>
+<circle class="strict" cx="445.59285714285716" cy="244" r="4" stroke-width="1.5"/>
+<circle class="base" cx="516.8914285714286" cy="244" r="5" stroke-width="2"/>
+<path class="ft" d="M557.6571428571428 237 L564.6571428571428 244 L557.6571428571428 251 L550.6571428571428 244 Z" stroke-width="2"/>
+<text class="t2" x="569.6571428571428" y="248">+10</text>
+</svg>

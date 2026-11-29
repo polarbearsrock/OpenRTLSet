@@ -117,6 +117,27 @@ class ClippedAdamW(optim.AdamW):
         return super().apply_gradients(gradients, parameters)
 
 
+def use_fp32_attention():
+    """Feed attention fp32 queries/keys/values (output cast back to bf16).
+
+    MLX 0.32's fused attention (mx.fast.scaled_dot_product_attention) computes a wrong backward
+    pass in bf16 when a layer's attention scores are large (hundreds to ~13,000; Qwen2.5 has a few
+    such layers). Its forward pass stays accurate, so evaluation is unaffected. The gradient
+    through that call comes out wrong by ~50% up to ~1e10x, and the error flows into every LoRA
+    layer upstream of it. In 0.5B the worst layer is layer 4, so on ~15% of training sequences the
+    LoRA gradients of layers 0-3 blow up and clipping crushes the real gradient. In 1.5B and 3B
+    the worst layer is layer 0, which has nothing trainable upstream, so they only got smaller,
+    non-exploding errors from other layers. With fp32 inputs the same kernel's gradient matches
+    an fp32 reference, and training matches PyTorch on identical inputs (mac/parity.py)."""
+    fused = mx.fast.scaled_dot_product_attention
+
+    def sdpa(queries, keys, values, *args, **kwargs):
+        f32 = mx.float32
+        return fused(queries.astype(f32), keys.astype(f32), values.astype(f32), *args, **kwargs).astype(queries.dtype)
+
+    mx.fast.scaled_dot_product_attention = sdpa
+
+
 class JsonlLogger(TrainingCallback):
     def __init__(self, path: Path):
         self.f = open(path, "a")
@@ -151,7 +172,12 @@ def main():
     ap.add_argument("--max-grad-norm", type=float, default=0.3)
     ap.add_argument("--max-seq-length", type=int, default=8192)
     ap.add_argument("--seed", type=int, default=100)
+    ap.add_argument("--attention", choices=["fp32", "bf16"], default="fp32",
+                    help="fp32 works around MLX's bf16 attention-gradient bug (see use_fp32_attention); "
+                         "bf16 = the fused kernel as used for the first 0.5B/1.5B/3B runs")
     a = ap.parse_args()
+    if a.attention == "fp32":
+        use_fp32_attention()
 
     out = Path(a.out)
     if (out / "adapters.safetensors").exists():
