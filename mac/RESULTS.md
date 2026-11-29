@@ -158,8 +158,10 @@ Strict pass@1 / 5 / 10, Machine \| Human:
 
 To retrain and re-evaluate, follow the steps in [README.md](README.md). The runs used here are `runs/qwen{0.5b,1.5b,3b}-fix` and `runs/qwen0.5b-fix-seed101`; their evaluations are `results/ft-*-fix-*-bf16`.
 
-To regenerate every table and the chart in this document from those result files:
+The raw evaluations (about 1 GB of completions) are not in git. [`scores/`](scores/) holds what the tables need from each one: its `summary.json` plus how many of the 20 samples passed on each problem. To regenerate every table and the chart in this document from those files:
 
 ```bash
 .venv/bin/python mac/summarize.py
 ```
+
+After a new evaluation, add `--collect` to rebuild `scores/` from `results/` first.

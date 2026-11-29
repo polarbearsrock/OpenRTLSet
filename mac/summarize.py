@@ -1,19 +1,26 @@
-"""Tables and the gains-by-size chart for mac/RESULTS.md, built from results/*/.
+"""Tables and the gains-by-size chart for mac/RESULTS.md, built from the scores in mac/scores/.
 
-  python mac/summarize.py     # prints the tables (markdown), writes mac/figures/gains_by_size.svg
+  python mac/summarize.py             # prints the tables (markdown), writes mac/figures/gains_by_size.svg
+  python mac/summarize.py --collect   # first rebuilds mac/scores/ from the raw evaluations in results/
+
+results/ (about 1 GB of completions) is not in git. mac/scores/ is the part of it the tables need, one
+file per evaluation: its summary.json plus, for each problem, how many of the 20 samples passed.
 
 Scores are pass@1 in percent (20 samples per problem). "strict" scores the raw completion, as the
 paper did; "lenient" first pulls the code out of a markdown block. Confidence intervals are 95%
 paired bootstraps over problems (10,000 resamples).
 """
 import json
-from collections import defaultdict
+import sys
+from collections import Counter
+from functools import cache
 from pathlib import Path
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 RES = HERE.parent / "results"
+SCORES = HERE / "scores"
 FIG = HERE / "figures" / "gains_by_size.svg"
 BENCH = ("machine", "human")
 
@@ -26,8 +33,33 @@ FT = {"0.5B": ["ft-0.5b-fix-40960-bf16", "ft-0.5b-fix-seed101-40960-bf16"],
 rng = np.random.default_rng(0)
 
 
+def collect():
+    """Write mac/scores/<run>.json for every evaluation in results/ (smoke tests skipped)."""
+    SCORES.mkdir(exist_ok=True)
+    for summ in sorted(RES.glob("*/summary.json")):
+        run = summ.parent.name
+        if run.startswith("smoke-"):
+            continue
+        out = json.load(open(summ))
+        out["passes_per_problem"] = {}
+        for bench in BENCH:
+            out["passes_per_problem"][bench] = {}
+            for mode in ("strict", "lenient"):
+                passed, seen = Counter(), Counter()
+                for line in open(summ.parent / bench / f"samples_{mode}.jsonl_results.jsonl"):
+                    x = json.loads(line)
+                    seen[x["task_id"]] += 1
+                    passed[x["task_id"]] += x["passed"]
+                assert set(seen.values()) == {20}, f"{run} {bench} {mode}: expected 20 samples per problem"
+                out["passes_per_problem"][bench][mode] = {t: passed[t] for t in seen}
+        out["samples_per_problem"] = 20
+        (SCORES / f"{run}.json").write_text(json.dumps(out, indent=1) + "\n")
+        print(f"wrote {(SCORES / f'{run}.json').relative_to(HERE.parent)}")
+
+
+@cache
 def summary(run):
-    return json.load(open(RES / run / "summary.json"))
+    return json.load(open(SCORES / f"{run}.json"))
 
 
 def score(run, bench, mode, k=1):
@@ -38,11 +70,9 @@ def per_problem(runs, bench, mode="lenient"):
     """Per-problem pass rate (%), averaged over runs (e.g. two seeds)."""
     rates = []
     for run in runs:
-        acc = defaultdict(list)
-        for line in open(RES / run / bench / f"samples_{mode}.jsonl_results.jsonl"):
-            x = json.loads(line)
-            acc[x["task_id"]].append(x["passed"])
-        rates.append({t: 100 * np.mean(v) for t, v in acc.items()})
+        s = summary(run)
+        n = s["samples_per_problem"]
+        rates.append({t: 100 * (c / n) for t, c in s["passes_per_problem"][bench][mode].items()})
     return {t: np.mean([r[t] for r in rates]) for t in rates[0]}
 
 
@@ -180,6 +210,8 @@ def svg(g):
 
 
 if __name__ == "__main__":
+    if "--collect" in sys.argv[1:]:
+        collect()
     g = gains()
     print_tables(g)
     svg(g)

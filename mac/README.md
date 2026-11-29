@@ -82,7 +82,8 @@ Measured on an M5 Ultra (96 GB):
 - `train.py`: LoRA training with the paper's recipe.
 - `evaluate.py`: paper-style generation plus strict and lenient scoring.
 - `parity.py`: checks `train.py` against a PyTorch + PEFT run, step by step, on identical inputs.
-- `summarize.py`: builds the tables and the chart in `RESULTS.md` (`figures/gains_by_size.svg`) from `results/`.
+- `summarize.py`: builds the tables and the chart in `RESULTS.md` (`figures/gains_by_size.svg`) from `scores/`.
+- `scores/`: one file per evaluation, its `summary.json` plus per-problem pass counts. It is the part of `results/` the tables need; `summarize.py --collect` rebuilds it.
 - `verilogeval_v1.py`: runs VerilogEval v1's scorer on macOS by forcing the Linux "fork" start method.
 - `setup_tools.sh`, `requirements.txt`: environment setup.
 - `bench_generate.py`, `configs/full_recipe.yaml`: speed benchmarks only.
